@@ -139,7 +139,14 @@ RUN mkdir -p  /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput \
  &&  chmod 6755 /wrf /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput /usr/local
 
 # Download NCL
-RUN curl -SL https://ral.ucar.edu/sites/default/files/public/projects/ncar-docker-wrf/nclncarg-6.3.0.linuxcentos7.0x8664nodapgcc482.tar.gz | tar zxC /usr/local
+RUN mkdir -p /wrf/ncl_ncarg
+RUN chmod 6755 /wrf/ncl_ncarg
+RUN cd /wrf/ncl_ncarg \
+&& curl -L -O https://www.earthsystemgrid.org/api/v1/dataset/ncl.630.1/file/ncl_ncarg-6.3.0.Linux_CentOS7.0_x86_64_nodap_gcc482.tar.gz \
+&& tar -xzvf ncl_ncarg-6.3.0.Linux_CentOS7.0_x86_64_nodap_gcc482.tar.gz --directory /usr/local \
+&& rm -rf ncl_ncarg-6.3.0.Linux_CentOS7.0_x86_64_nodap_gcc482.tar.gz \
+&& cd / \
+&& rm -rf /wrf/ncl_ncarg
 ENV NCARG_ROOT /usr/local
 
 # Set environment for interactive container shells
