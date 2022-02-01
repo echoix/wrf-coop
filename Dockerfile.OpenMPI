@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.3
 # It is the base image
-FROM centos:7 as base1
+FROM centos:7 AS buildbase
 # Set up base OS environment
 
 ENV NML_VERSION 4.2
@@ -52,7 +52,7 @@ RUN mkdir /wrf \
 ARG J=4
 ENV J ${J}
 
-FROM base1 as buildOpenMPI
+FROM buildbase AS buildOpenMPI
 # Build OpenMPI
 RUN mkdir -p /wrf/libs/openmpi/BUILD_DIR
 RUN source /opt/rh/devtoolset-9/enable \
@@ -62,7 +62,8 @@ RUN source /opt/rh/devtoolset-9/enable \
 RUN cd /wrf/libs/openmpi/BUILD_DIR/openmpi-4.0.0 \
     && ./configure --prefix=/usr/local &> /wrf/libs/build_log_openmpi_config \
     && echo dummy printout to keep travis happy openmpi config \
-    && make -j ${J} all && make install \
+    && make -j ${J} all &> /wrf/libs/build_log_openmpi_make_all \
+    && make install &> /wrf/libs/build_log_openmpi_make_install \
     && echo "make all install | awk 'NR % 1000 == 0'" \
     && echo "make all install &> /wrf/libs/build_log_openmpi_make" \
     && echo dummy printout to keep travis happy openmpi make \
@@ -77,3 +78,8 @@ RUN cd /wrf/libs/openmpi/BUILD_DIR/openmpi-4.0.0 \
 #  && rm -rf /wrf/libs/openmpi/BUILD_DIR
 
 
+# FROM buildBase as build2
+# RUN touch /usr/local/bin/hello.sh
+# RUN ls -la /usr/local/bin &> /ls_log_usr_local_bin
+# COPY --from=buildOpenMPI /usr/local /usr/local
+# RUN ls -la /usr/local/bin &> /ls_log_usr_local_bin2

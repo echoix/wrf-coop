@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.3
 # It is the base image
-FROM centos:7 as base1
+FROM centos:7 AS build_base_root
 # Set up base OS environment
 
 ENV NML_VERSION 4.2
@@ -49,12 +49,18 @@ RUN mkdir /wrf \
     &&  chmod 6755 /wrf
 
 
+
 # Build the libraries with a parallel Make
 ARG J=4
 ENV J ${J}
+#########################################################
+# End build_base_root
+#########################################################
 
-FROM base1 as buildOpenMPI
+#########################################################
 # Build OpenMPI
+#########################################################
+FROM build_base_root AS buildOpenMPI
 RUN mkdir -p /wrf/libs/openmpi/BUILD_DIR
 RUN source /opt/rh/devtoolset-9/enable \
     && cd /wrf/libs/openmpi/BUILD_DIR \
@@ -69,9 +75,16 @@ RUN cd /wrf/libs/openmpi/BUILD_DIR/openmpi-4.0.0 \
     && echo dummy printout to keep travis happy openmpi make \
     && cd / \
     && rm -rf /wrf/libs/openmpi/BUILD_DIR
+#########################################################
+# End build OpenMPI
+#########################################################
 
-FROM base1 as buildHdf5
+
+
+#########################################################
 # Build HDF5 libraries
+#########################################################
+FROM build_base_root AS buildHdf5
 RUN mkdir -p /wrf/libs/hdf5/BUILD_DIR
 RUN source /opt/rh/devtoolset-9/enable \
     && cd /wrf/libs/hdf5/BUILD_DIR \
@@ -80,6 +93,7 @@ RUN source /opt/rh/devtoolset-9/enable \
     #  && cd hdf5 \
     # && git checkout hdf5-1_10_4 \
 
+# Add compiled OpenMPI
 COPY --from=buildOpenMPI /usr/local /usr/local
 RUN cd /wrf/libs/hdf5/BUILD_DIR/hdf5 \
     && ./configure --enable-fortran --enable-cxx --enable-shared --prefix=/usr/local/ &> /wrf/libs/build_log_hdf5_config \
@@ -87,12 +101,22 @@ RUN cd /wrf/libs/hdf5/BUILD_DIR/hdf5 \
     && make install &> /wrf/libs/build_log_hdf5_make \
     && echo dummy printout to keep travis happy hdf5 make \
     && rm -rf /wrf/libs/hdf5/BUILD_DIR
-ENV LD_LIBRARY_PATH /usr/local/lib
 
-# Build netCDF C libraries
+# To place elsewhere, maybe copies
+ENV LD_LIBRARY_PATH /usr/local/lib
+#########################################################
+# Build HDF5 libraries
+#########################################################
+
+#########################################################
+# Build Build netCDF C libraries
+#########################################################
+FROM build_base_root AS buildNetCDF_base
 RUN yum -y install libcurl-devel zlib-devel
 ENV NETCDF /wrf/libs/netcdf
 RUN mkdir -p ${NETCDF}/BUILD_DIR
+
+FROM buildNetCDF_base AS buildNetCDF_C
 RUN source /opt/rh/devtoolset-9/enable \
     && cd ${NETCDF}/BUILD_DIR \
     && curl -L -O https://github.com/Unidata/netcdf-c/archive/v4.6.2.tar.gz \
@@ -104,6 +128,7 @@ RUN source /opt/rh/devtoolset-9/enable \
     && echo dummy printout to keep travis happy ncc config \
     && make install &> /wrf/libs/build_log_ncc_make \
     && echo dummy printout to keep travis happy ncc make
+
 
 # Build netCDF Fortran libraries
 RUN source /opt/rh/devtoolset-9/enable \
@@ -151,7 +176,10 @@ RUN mkdir -p  /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput \
     &&  chown -R wrfuser:wrf /wrf /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput /usr/local \
     &&  chmod 6755 /wrf /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput /usr/local
 
+
+
 # Download NCL
+FROM build_base_root as
 RUN mkdir -p /wrf/ncl_ncarg
 RUN chmod 6755 /wrf/ncl_ncarg
 RUN cd /wrf/ncl_ncarg \
@@ -161,6 +189,13 @@ RUN cd /wrf/ncl_ncarg \
     && cd / \
     && rm -rf /wrf/ncl_ncarg
 ENV NCARG_ROOT /usr/local
+
+FROM build_base_root as build_base
+COPY --from=buildOpenMPI /usr/local /usr/local
+COPY --from=buildHdf5 /usr/local /usr/local
+
+COPY --from=buildOpenMPI /wrf /wrf
+COPY --from=buildHdf5 /wrf /wrf
 
 # Set environment for interactive container shells
 RUN echo export LDFLAGS="-lm" >> /etc/bashrc \
@@ -181,6 +216,9 @@ RUN mkdir /wrf/.ssh ; echo "StrictHostKeyChecking no" > /wrf/.ssh/config
 COPY default-mca-params.conf /wrf/.openmpi/mca-params.conf
 RUN mkdir -p /wrf/.openmpi
 RUN chown -R wrfuser:wrf /wrf/
+
+
+
 
 # all root steps completed above, now below as regular userID wrfuser
 USER wrfuser
@@ -208,7 +246,7 @@ RUN ssh-keygen -f /wrf/.ssh/id_rsa -t rsa -N '' \
     && cp /wrf/.ssh/id_rsa.pub /wrf/.ssh/authorized_keys
 #
 
-FROM base1 as 
+
 
 
 ###########################
