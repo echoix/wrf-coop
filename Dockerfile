@@ -99,7 +99,7 @@ COPY --from=build_open_mpi /usr/local /usr/local
 RUN cd /wrf/libs/hdf5/BUILD_DIR/hdf5 \
     && ./configure --enable-fortran --enable-cxx --enable-shared --prefix=/usr/local/ &> /wrf/libs/build_log_hdf5_config \
     && echo dummy printout to keep travis happy hdf5 config \
-    && make install &> /wrf/libs/build_log_hdf5_make \
+    && make -j ${J} install &> /wrf/libs/build_log_hdf5_make \
     && echo dummy printout to keep travis happy hdf5 make \
     && rm -rf /wrf/libs/hdf5/BUILD_DIR
 
@@ -110,10 +110,14 @@ ENV LD_LIBRARY_PATH /usr/local/lib
 #########################################################
 
 FROM build_base_root as download_data_user
+
+RUN mkdir -p  /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput \
+    &&  chown -R wrfuser:wrf /wrf /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput /usr/local \
+    &&  chmod 6755 /wrf /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput /usr/local
+
 # Order not true anymore: # all root steps completed above, now below as regular userID wrfuser
 USER wrfuser
 WORKDIR /wrf
-
 
 # Download data
 ARG argname=tutorial
@@ -142,7 +146,7 @@ RUN source /opt/rh/devtoolset-9/enable \
 
 COPY --from=build_hdf5 /usr/local /usr/local
 
-# FROM buildNetCDF_base AS buildNetCDF_C
+# FROM build_netcdf_base AS build_netcdf_c
 RUN source /opt/rh/devtoolset-9/enable \
     && cd ${NETCDF}/BUILD_DIR \
     # && curl -L -O https://github.com/Unidata/netcdf-c/archive/v4.6.2.tar.gz \
@@ -152,12 +156,13 @@ RUN source /opt/rh/devtoolset-9/enable \
     && cd netcdf-c-4.6.2 \
     && ./configure --enable-shared --prefix=${NETCDF} &> /wrf/libs/build_log_ncc_config \
     && echo dummy printout to keep travis happy ncc config \
-    && make install &> /wrf/libs/build_log_ncc_make \
+    && make -j ${J} install &> /wrf/libs/build_log_ncc_make \
     && echo dummy printout to keep travis happy ncc make
 
 
 # Build netCDF Fortran libraries
-# FROM buildNetCDF_base AS buildNetCDF_F
+# FROM build_netcdf_c AS build_netcdf_f
+# #still need to copy built c library from build_netcdf_c
 RUN source /opt/rh/devtoolset-9/enable \
     && env \
     && cd ${NETCDF}/BUILD_DIR \
@@ -166,10 +171,12 @@ RUN source /opt/rh/devtoolset-9/enable \
     && export LD_LIBRARY_PATH=${NETCDF}/lib:${LD_LIBRARY_PATH} \
     && CPPFLAGS=-I${NETCDF}/include LDFLAGS=-L${NETCDF}/lib ./configure --enable-shared --prefix=${NETCDF} &> /wrf/libs/build_log_ncf_config \
     && echo dummy printout to keep travis happy ncf config \
-    && make install &> /wrf/libs/build_log_ncf_make \
+    && make -j ${J} install &> /wrf/libs/build_log_ncf_make \
     && echo dummy printout to keep travis happy ncf make
 
 # Setup up python3.6
+# FROM build_netcdf_c AS build_netcdf_python
+# still need to copy built c library from build_netcdf_c
 RUN yum -y install python36 \
     && yum -y install python36-devel \
     && yum -y install python36-pip \
@@ -193,6 +200,7 @@ RUN source /opt/rh/devtoolset-9/enable \
     && CPPFLAGS="-I${NETCDF}/include -I/usr/local/include" LDFLAGS="-L${NETCDF}/lib -L/usr/local/lib" python3.6 setup.py install \
     && echo dummy printout to keep travis happy ncf4-python install
 
+# Would need to be able to select everywhere that the setup.py placed files to copy them in the output layer.
 
 # Download NCL
 FROM build_base_root as build_ncl
