@@ -1,0 +1,79 @@
+# syntax=docker/dockerfile:1.3
+# It is the base image
+FROM centos:7 as base1
+# Set up base OS environment
+
+ENV NML_VERSION 4.2
+
+# Set up base OS environment
+
+# RUN yum -y update
+
+# Install SCL release package and python SCL
+RUN yum -y update \
+    && yum -y install centos-release-scl \
+    && yum -y install --setopt=tsflags=nodocs rh-python36 \
+    && yum -y clean all  && rm -rf /var/cache
+
+
+
+# Enable rh-python scl binary
+COPY entrypoint.sh /usr/bin/entrypoint.sh
+RUN chmod +x /usr/bin/entrypoint.sh
+ENTRYPOINT [ "/usr/bin/entrypoint.sh" ]
+
+RUN yum -y update \
+    && yum -y install file gcc gcc-gfortran gcc-c++ glibc.i686 libgcc.i686 libpng-devel jasper \
+    jasper-devel hostname m4 make perl tar bash tcsh time wget which zlib zlib-devel \
+    openssh-clients openssh-server net-tools fontconfig libgfortran libXext libXrender \
+    sudo epel-release git flex flex-devel byacc \
+    && yum -y clean all  && rm -rf /var/cache
+
+# Newer version 9 of GNU compiler, required to fix WRF RRTMG-derivative builds
+
+RUN yum -y update \
+    && yum -y install centos-release-scl \
+    devtoolset-9 devtoolset-9-gcc devtoolset-9-gcc-gfortran devtoolset-9-gcc-c++ \
+    php-devel php-pear ImageMagick ImageMagick-devel \
+    && scl enable devtoolset-9 bash \
+    && scl enable devtoolset-9 tcsh \
+    && yum -y clean all  && rm -rf /var/cache
+
+# RUN yum -y install php-devel php-pear
+# RUN yum -y install ImageMagick ImageMagick-devel
+
+RUN groupadd wrf -g 9999
+RUN useradd -u 9999 -g wrf -G wheel -M -d /wrf wrfuser
+RUN mkdir /wrf \
+    &&  chown -R wrfuser:wrf /wrf \
+    &&  chmod 6755 /wrf
+
+# Build the libraries with a parallel Make
+ARG J=4
+ENV J ${J}
+
+FROM base1 as buildOpenMPI
+# Build OpenMPI
+RUN mkdir -p /wrf/libs/openmpi/BUILD_DIR
+RUN source /opt/rh/devtoolset-9/enable \
+    && cd /wrf/libs/openmpi/BUILD_DIR \
+    && curl -L -O https://download.open-mpi.org/release/open-mpi/v4.0/openmpi-4.0.0.tar.gz \
+    && tar -xf openmpi-4.0.0.tar.gz -C /wrf/libs/openmpi/BUILD_DIR
+RUN cd /wrf/libs/openmpi/BUILD_DIR/openmpi-4.0.0 \
+    && ./configure --prefix=/usr/local &> /wrf/libs/build_log_openmpi_config \
+    && echo dummy printout to keep travis happy openmpi config \
+    && make -j ${J} all && make install \
+    && echo "make all install | awk 'NR % 1000 == 0'" \
+    && echo "make all install &> /wrf/libs/build_log_openmpi_make" \
+    && echo dummy printout to keep travis happy openmpi make \
+    && cd / \
+    && rm -rf /wrf/libs/openmpi/BUILD_DIR
+
+#  \
+#  && echo "make all install | awk 'NR % 1000 == 0'" \
+#  && echo "make all install &> /wrf/libs/build_log_openmpi_make" \
+#  && echo dummy printout to keep travis happy openmpi make \
+#  && cd / \
+#  && rm -rf /wrf/libs/openmpi/BUILD_DIR
+
+
