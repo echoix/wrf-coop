@@ -60,7 +60,7 @@ ENV J ${J}
 #########################################################
 # Build OpenMPI
 #########################################################
-FROM build_base_root AS buildOpenMPI
+FROM build_base_root AS build_open_mpi
 RUN mkdir -p /wrf/libs/openmpi/BUILD_DIR
 RUN source /opt/rh/devtoolset-9/enable \
     && cd /wrf/libs/openmpi/BUILD_DIR \
@@ -84,7 +84,7 @@ RUN cd /wrf/libs/openmpi/BUILD_DIR/openmpi-4.0.0 \
 #########################################################
 # Build HDF5 libraries
 #########################################################
-FROM build_base_root AS buildHdf5
+FROM build_base_root AS build_hdf5
 RUN mkdir -p /wrf/libs/hdf5/BUILD_DIR
 RUN source /opt/rh/devtoolset-9/enable \
     && cd /wrf/libs/hdf5/BUILD_DIR \
@@ -94,7 +94,8 @@ RUN source /opt/rh/devtoolset-9/enable \
     # && git checkout hdf5-1_10_4 \
 
 # Add compiled OpenMPI
-COPY --from=buildOpenMPI /usr/local /usr/local
+COPY --from=build_open_mpi /usr/local /usr/local
+
 RUN cd /wrf/libs/hdf5/BUILD_DIR/hdf5 \
     && ./configure --enable-fortran --enable-cxx --enable-shared --prefix=/usr/local/ &> /wrf/libs/build_log_hdf5_config \
     && echo dummy printout to keep travis happy hdf5 config \
@@ -105,23 +106,48 @@ RUN cd /wrf/libs/hdf5/BUILD_DIR/hdf5 \
 # To place elsewhere, maybe copies
 ENV LD_LIBRARY_PATH /usr/local/lib
 #########################################################
-# Build HDF5 libraries
+# End Build HDF5 libraries
 #########################################################
+
+FROM build_base_root as download_data_user
+# Order not true anymore: # all root steps completed above, now below as regular userID wrfuser
+USER wrfuser
+WORKDIR /wrf
+
+
+# Download data
+ARG argname=tutorial
+RUN echo DAVE $argname
+RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/src/wps_files/geog_low_res_mandatory.tar.gz | tar -xzC /wrf/WPS_GEOG ; fi
+# RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/TUTORIAL_DATA/colorado_march16.new.tar.gz | tar -xzC /wrf/wrfinput ; fi
+RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/TUTORIAL_DATA/colorado_march16.tar.gz | tar -xzC /wrf/wrfinput ; fi
+RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/src/namelists_v$NML_VERSION.tar.gz  | tar -xzC /wrf/wrfinput ; fi
+RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/TUTORIAL_DATA/WRF_NCL_scripts.tar.gz | tar -xzC /wrf ; fi
+RUN if [ "$argname" = "regtest" ]  ; then curl -SL https://www2.mmm.ucar.edu/wrf/dave/data_smaller.tar.gz | tar -xzC /wrf ; fi
+
 
 #########################################################
 # Build Build netCDF C libraries
 #########################################################
-FROM build_base_root AS buildNetCDF_base
+FROM build_base_root AS build_netcdf_base
+ENV LD_LIBRARY_PATH /usr/local/lib
 RUN yum -y install libcurl-devel zlib-devel
 ENV NETCDF /wrf/libs/netcdf
 RUN mkdir -p ${NETCDF}/BUILD_DIR
-
-FROM buildNetCDF_base AS buildNetCDF_C
 RUN source /opt/rh/devtoolset-9/enable \
     && cd ${NETCDF}/BUILD_DIR \
     && curl -L -O https://github.com/Unidata/netcdf-c/archive/v4.6.2.tar.gz \
     && curl -L -O https://github.com/Unidata/netcdf-fortran/archive/v4.4.5.tar.gz \
-    && curl -L -O https://github.com/Unidata/netcdf4-python/archive/v1.5.3rel.tar.gz \
+    && curl -L -O https://github.com/Unidata/netcdf4-python/archive/v1.5.3rel.tar.gz 
+
+COPY --from=build_hdf5 /usr/local /usr/local
+
+# FROM buildNetCDF_base AS buildNetCDF_C
+RUN source /opt/rh/devtoolset-9/enable \
+    && cd ${NETCDF}/BUILD_DIR \
+    # && curl -L -O https://github.com/Unidata/netcdf-c/archive/v4.6.2.tar.gz \
+    # && curl -L -O https://github.com/Unidata/netcdf-fortran/archive/v4.4.5.tar.gz \
+    # && curl -L -O https://github.com/Unidata/netcdf4-python/archive/v1.5.3rel.tar.gz \
     && tar -xf v4.6.2.tar.gz \
     && cd netcdf-c-4.6.2 \
     && ./configure --enable-shared --prefix=${NETCDF} &> /wrf/libs/build_log_ncc_config \
@@ -131,6 +157,7 @@ RUN source /opt/rh/devtoolset-9/enable \
 
 
 # Build netCDF Fortran libraries
+# FROM buildNetCDF_base AS buildNetCDF_F
 RUN source /opt/rh/devtoolset-9/enable \
     && env \
     && cd ${NETCDF}/BUILD_DIR \
@@ -166,20 +193,9 @@ RUN source /opt/rh/devtoolset-9/enable \
     && CPPFLAGS="-I${NETCDF}/include -I/usr/local/include" LDFLAGS="-L${NETCDF}/lib -L/usr/local/lib" python3.6 setup.py install \
     && echo dummy printout to keep travis happy ncf4-python install
 
-RUN mkdir -p /var/run/sshd \
-    && ssh-keygen -A \
-    && sed -i 's/#PermitRootLogin yes/PermitRootLogin yes/g' /etc/ssh/sshd_config \
-    && sed -i 's/#RSAAuthentication yes/RSAAuthentication yes/g' /etc/ssh/sshd_config \
-    && sed -i 's/#PubkeyAuthentication yes/PubkeyAuthentication yes/g' /etc/ssh/sshd_config
-
-RUN mkdir -p  /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput \
-    &&  chown -R wrfuser:wrf /wrf /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput /usr/local \
-    &&  chmod 6755 /wrf /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput /usr/local
-
-
 
 # Download NCL
-FROM build_base_root as
+FROM build_base_root as build_ncl
 RUN mkdir -p /wrf/ncl_ncarg
 RUN chmod 6755 /wrf/ncl_ncarg
 RUN cd /wrf/ncl_ncarg \
@@ -190,12 +206,33 @@ RUN cd /wrf/ncl_ncarg \
     && rm -rf /wrf/ncl_ncarg
 ENV NCARG_ROOT /usr/local
 
-FROM build_base_root as build_base
-COPY --from=buildOpenMPI /usr/local /usr/local
-COPY --from=buildHdf5 /usr/local /usr/local
 
-COPY --from=buildOpenMPI /wrf /wrf
-COPY --from=buildHdf5 /wrf /wrf
+
+
+
+FROM build_netcdf_base as build_base
+
+RUN mkdir -p /var/run/sshd \
+    && ssh-keygen -A \
+    && sed -i 's/#PermitRootLogin yes/PermitRootLogin yes/g' /etc/ssh/sshd_config \
+    && sed -i 's/#RSAAuthentication yes/RSAAuthentication yes/g' /etc/ssh/sshd_config \
+    && sed -i 's/#PubkeyAuthentication yes/PubkeyAuthentication yes/g' /etc/ssh/sshd_config
+
+RUN mkdir -p  /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput \
+    &&  chown -R wrfuser:wrf /wrf /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput /usr/local \
+    &&  chmod 6755 /wrf /wrf/WPS_GEOG /wrf/wrfinput /wrf/wrfoutput /usr/local
+
+ENV NETCDF /wrf/libs/netcdf
+ENV NCARG_ROOT /usr/local
+COPY --from=build_open_mpi /usr/local /usr/local
+COPY --from=build_hdf5 /usr/local /usr/local
+COPY --from=build_ncl /usr/local /usr/local
+
+COPY --from=build_open_mpi /wrf /wrf
+COPY --from=build_hdf5 /wrf /wrf
+
+#Configure dynamic linker run-time bindings
+RUN ldconfig -v
 
 # Set environment for interactive container shells
 RUN echo export LDFLAGS="-lm" >> /etc/bashrc \
@@ -217,22 +254,9 @@ COPY default-mca-params.conf /wrf/.openmpi/mca-params.conf
 RUN mkdir -p /wrf/.openmpi
 RUN chown -R wrfuser:wrf /wrf/
 
-
-
-
 # all root steps completed above, now below as regular userID wrfuser
 USER wrfuser
 WORKDIR /wrf
-
-
-# Download data
-ARG argname=tutorial
-RUN echo DAVE $argname
-RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/src/wps_files/geog_low_res_mandatory.tar.gz | tar -xzC /wrf/WPS_GEOG ; fi
-RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/TUTORIAL_DATA/colorado_march16.new.tar.gz | tar -xzC /wrf/wrfinput ; fi
-RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/src/namelists_v$NML_VERSION.tar.gz  | tar -xzC /wrf/wrfinput ; fi
-RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/TUTORIAL_DATA/WRF_NCL_scripts.tar.gz | tar -xzC /wrf ; fi
-RUN if [ "$argname" = "regtest" ]  ; then curl -SL https://www2.mmm.ucar.edu/wrf/dave/data_smaller.tar.gz | tar -xzC /wrf ; fi
 
 ENV JASPERINC /usr/include/jasper
 ENV JASPERLIB /usr/lib64
@@ -240,13 +264,22 @@ ENV NETCDF_classic 1
 ENV LD_LIBRARY_PATH /opt/rh/devtoolset-9/root/usr/lib/gcc/x86_64-redhat-linux/9:/usr/lib64/openmpi/lib:${NETCDF}/lib:${LD_LIBRARY_PATH}
 ENV PATH  .:/opt/rh/devtoolset-9/root/usr/bin:/usr/lib64/openmpi/bin:${NETCDF}/bin:$PATH
 
+COPY --from=download_data_user /wrf /wrf
+
+# # Download data
+# ARG argname=tutorial
+# RUN echo DAVE $argname
+# RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/src/wps_files/geog_low_res_mandatory.tar.gz | tar -xzC /wrf/WPS_GEOG ; fi
+# RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/TUTORIAL_DATA/colorado_march16.new.tar.gz | tar -xzC /wrf/wrfinput ; fi
+# RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/src/namelists_v$NML_VERSION.tar.gz  | tar -xzC /wrf/wrfinput ; fi
+# RUN if [ "$argname" = "tutorial" ] ; then curl -SL https://www2.mmm.ucar.edu/wrf/TUTORIAL_DATA/WRF_NCL_scripts.tar.gz | tar -xzC /wrf ; fi
+# RUN if [ "$argname" = "regtest" ]  ; then curl -SL https://www2.mmm.ucar.edu/wrf/dave/data_smaller.tar.gz | tar -xzC /wrf ; fi
+
 RUN ssh-keygen -f /wrf/.ssh/id_rsa -t rsa -N '' \
     && chmod 600 /wrf/.ssh/config \
     && chmod 700 /wrf/.ssh \
     && cp /wrf/.ssh/id_rsa.pub /wrf/.ssh/authorized_keys
 #
-
-
 
 
 ###########################
