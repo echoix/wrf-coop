@@ -53,31 +53,35 @@ RUN mkdir /wrf \
 ARG J=4
 ENV J ${J}
 
+FROM base1 as buildOpenMPI
 # Build OpenMPI
 RUN mkdir -p /wrf/libs/openmpi/BUILD_DIR
 RUN source /opt/rh/devtoolset-9/enable \
     && cd /wrf/libs/openmpi/BUILD_DIR \
     && curl -L -O https://download.open-mpi.org/release/open-mpi/v4.0/openmpi-4.0.0.tar.gz \
-    && tar -xf openmpi-4.0.0.tar.gz \
-    && cd openmpi-4.0.0 \
+    && tar -xf openmpi-4.0.0.tar.gz -C /wrf/libs/openmpi/BUILD_DIR
+RUN cd /wrf/libs/openmpi/BUILD_DIR/openmpi-4.0.0 \
     && ./configure --prefix=/usr/local &> /wrf/libs/build_log_openmpi_config \
     && echo dummy printout to keep travis happy openmpi config \
-    && make all install \
+    && make -j ${J} all && make install \
     && echo "make all install | awk 'NR % 1000 == 0'" \
     && echo "make all install &> /wrf/libs/build_log_openmpi_make" \
     && echo dummy printout to keep travis happy openmpi make \
     && cd / \
     && rm -rf /wrf/libs/openmpi/BUILD_DIR
 
+FROM base1 as buildHdf5
 # Build HDF5 libraries
 RUN mkdir -p /wrf/libs/hdf5/BUILD_DIR
 RUN source /opt/rh/devtoolset-9/enable \
     && cd /wrf/libs/hdf5/BUILD_DIR \
-    && git clone --depth 1 --branch "hdf5-1_10_4"  "https://bitbucket.hdfgroup.org/scm/hdffv/hdf5.git" \
+    && git clone --depth 1 --branch "hdf5-1_10_4"  "https://bitbucket.hdfgroup.org/scm/hdffv/hdf5.git" 
     #  && git clone --depth 1 https://bitbucket.hdfgroup.org/scm/hdffv/hdf5.git  \
     #  && cd hdf5 \
     # && git checkout hdf5-1_10_4 \
-    && cd hdf5 \
+
+COPY --from=buildOpenMPI /usr/local /usr/local
+RUN cd /wrf/libs/hdf5/BUILD_DIR/hdf5 \
     && ./configure --enable-fortran --enable-cxx --enable-shared --prefix=/usr/local/ &> /wrf/libs/build_log_hdf5_config \
     && echo dummy printout to keep travis happy hdf5 config \
     && make install &> /wrf/libs/build_log_hdf5_make \
@@ -203,6 +207,8 @@ RUN ssh-keygen -f /wrf/.ssh/id_rsa -t rsa -N '' \
     && chmod 700 /wrf/.ssh \
     && cp /wrf/.ssh/id_rsa.pub /wrf/.ssh/authorized_keys
 #
+
+FROM base1 as 
 
 
 ###########################
